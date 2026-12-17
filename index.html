@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Payment Reconciliation Tool</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f7fb; --card:#fff; --text:#1f2937; --muted:#6b7280;
+    --border:#e5e7eb; --primary:#2563eb; --ok:#16a34a; --danger:#dc2626; --warn:#d97706;
+    --shadow:0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  header{background:#fff;border-bottom:1px solid var(--border);padding:16px 24px}
+  header h1{margin:0;font-size:20px}
+  header p{margin:4px 0 0;color:var(--muted);font-size:13px}
+  main{max-width:1500px;margin:0 auto;padding:20px 24px 60px}
+  .upload-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:900px){.upload-grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);padding:16px}
+  .card h3{margin:0 0 10px;font-size:15px}
+  .file-info{font-size:12px;color:var(--muted);margin-top:8px;min-height:18px;word-break:break-word}
+  .select-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px}
+  @media(max-width:700px){.select-row{grid-template-columns:1fr}}
+  label.small{display:block;font-size:11px;color:var(--muted);margin-bottom:3px;text-transform:uppercase;letter-spacing:.03em}
+  select{width:100%;padding:7px 8px;border:1px solid var(--border);border-radius:6px;background:#fff;font-size:13px}
+  input[type=file]{width:100%;padding:8px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;font-size:13px}
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0;padding:12px 16px;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow)}
+  .toolbar label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text)}
+  button{border:1px solid var(--border);background:#fff;color:var(--text);padding:8px 14px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600}
+  button:hover{background:#f8fafc}
+  button.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  button.primary:hover{filter:brightness(.95)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  #statusMsg{font-size:12px;color:var(--muted);margin-left:auto}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin:16px 0}
+  .stat{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px;box-shadow:var(--shadow)}
+  .stat .label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .stat .value{font-size:18px;font-weight:700;margin-top:4px}
+  .stat .sub{font-size:11px;color:var(--muted);margin-top:2px;word-break:break-word}
+  .stat.ok .value{color:var(--ok)} .stat.danger .value{color:var(--danger)} .stat.warn .value{color:var(--warn)}
+  .section-title{font-size:15px;font-weight:700;margin:22px 0 8px}
+  .report-table,.result-table{width:100%;border-collapse:collapse;background:#fff;font-size:12.5px}
+  .report-table th,.result-table th{background:#f8fafc;text-align:left;padding:8px;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:1}
+  .report-table td,.result-table td{padding:7px 8px;border-bottom:1px solid #f1f5f9;vertical-align:top}
+  .table-wrap{overflow:auto;max-height:620px;border:1px solid var(--border);border-radius:10px;background:#fff;box-shadow:var(--shadow)}
+  .badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+  .badge.ok{background:#dcfce7;color:#166534}
+  .badge.danger{background:#fee2e2;color:#991b1b}
+  .badge.warn{background:#fef3c7;color:#92400e}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+  .tabs button.active{background:var(--primary);border-color:var(--primary);color:#fff}
+  .muted{color:var(--muted)}
+  .ref-list{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;white-space:pre-wrap;word-break:break-all;max-height:120px;overflow:auto;background:#f8fafc;border:1px solid var(--border);border-radius:6px;padding:6px}
+  details summary{cursor:pointer;color:var(--primary);font-size:12px}
+  .note{font-size:12px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Payment Reconciliation Tool</h1>
+  <p>Upload Payment List and D2/Report, reconcile by Payment Reference Id, and see missing refs, counts, amounts, and which report is missing.</p>
+</header>
+
+<main>
+  <section class="upload-grid">
+    <div class="card">
+      <h3>File A — Payment List</h3>
+      <input type="file" id="fileA" accept=".xls,.xlsx,.csv" />
+      <div class="file-info" id="infoA">No file loaded</div>
+      <div class="select-row">
+        <div><label class="small">Key / Ref column</label><select id="keyA"></select></div>
+        <div><label class="small">Amount column</label><select id="amtA"></select></div>
+        <div><label class="small">Payment Method</label><select id="methodA"></select></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>File B — D2 / Report</h3>
+      <input type="file" id="fileB" accept=".xls,.xlsx,.csv" />
+      <div class="file-info" id="infoB">No file loaded</div>
+      <div class="note">Default: column 2 = Ref, column 29 = Amount. Change below if needed.</div>
+      <div class="select-row">
+        <div><label class="small">Key / Ref column</label><select id="keyB"></select></div>
+        <div><label class="small">Amount column</label><select id="amtB"></select></div>
+        <div><label class="small">Payment Method</label><select id="methodB"></select></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="toolbar">
+    <label><input type="checkbox" id="nonMMQR" /> Only non-MMQR (Payment Method ≠ MMQR)</label>
+    <button class="primary" id="runBtn">Run Reconciliation</button>
+    <button id="exportBtn">Export Missing CSV</button>
+    <span id="statusMsg">Upload both files to begin.</span>
+  </div>
+
+  <section id="summary" class="cards"></section>
+
+  <div class="section-title">Missing by Report</div>
+  <div id="reportSummary"></div>
+
+  <div class="section-title">Reconciliation Details</div>
+  <div class="tabs">
+    <button data-view="all" class="active">All</button>
+    <button data-view="missingB">Missing in D2 / B</button>
+    <button data-view="missingA">Missing in Payment List / A</button>
+    <button data-view="matched">Matched</button>
+    <button data-view="duplicates">Duplicates</button>
+  </div>
+  <div class="table-wrap">
+    <table class="result-table">
+      <thead>
+        <tr>
+          <th>Status</th>
+          <th>Ref</th>
+          <th>Amount A</th>
+          <th>Amount B</th>
+          <th>Diff</th>
+          <th>Method A</th>
+          <th>Method B</th>
+          <th>Sheet A</th>
+          <th>Sheet B</th>
+          <th>Present In</th>
+          <th>Missing In</th>
+          <th>Rows A/B</th>
+        </tr>
+      </thead>
+      <tbody id="resultBody"></tbody>
+    </table>
+  </div>
+  <div class="note" id="tableNote"></div>
+</main>
+
+<script>
+/* =========================
+   State
+   ========================= */
+const state = {
+  A: null, B: null,
+  keyA: '', amtA: '', methodA: '',
+  keyB: '', amtB: '', methodB: '',
+  result: null,
+  view: 'all'
+};
+
+/* =========================
+   Helpers
+   ========================= */
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function normalizeRef(v) {
+  if (v === null || v === undefined) return '';
+  let s = String(v).trim();
+  if (!s) return '';
+  if (/^\d+\.0$/.test(s)) s = s.slice(0, -2);
+  return s.toUpperCase();
+}
+
+function parseAmount(v) {
+  if (v === null || v === undefined || v === '') return 0;
+  let s = String(v).trim();
+  if (!s) return 0;
+  let neg = false;
+  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+  s = s.replace(/[^0-9.\-]/g, '');
+  if (s === '' || s === '-' || s === '.') return 0;
+  const n = Number(s);
+  if (isNaN(n)) return 0;
+  return neg ? -n : n;
+}
+
+function fmt(n) {
+  if (n === null || n === undefined || isNaN(n)) return '';
+  return Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function fmtDiff(n) {
+  if (n === null || n === undefined || isNaN(n)) return '';
+  if (Math.abs(n) < 0.005) return '0.00';
+  return (n > 0 ? '+' : '') + fmt(n);
+}
+
+function setStatus(msg) {
+  document.getElementById('statusMsg').textContent = msg;
+}
+
+/* =========================
+   Column detection
+   ========================= */
+const KEY_PATTERNS = [
+  /^payment\s*reference\s*id$/i,
+  /payment\s*reference/i,
+  /payment\s*ref/i,
+  /reference\s*id/i,
+  /ref\s*id/i,
+  /^ref$/i,
+  /reference/i,
+  /transaction\s*id/i,
+  /^id$/i
+];
+
+const AMT_PATTERNS = [
+  /^total\s*payment\s*amount$/i,
+  /total\s*payment\s*amount/i,
+  /merchant\s*receivable/i,
+  /original\s*amount/i,
+  /amount/i,
+  /value/i
+];
+
+const METHOD_PATTERNS = [
+  /^payment\s*method$/i,
+  /payment\s*method/i,
+  /method/i
+];
+
+function detectColumn(headers, patterns) {
+  for (const pat of patterns) {
+    const found = headers.find(h => pat.test(h));
+    if (found) return found;
+  }
+  return '';
+}
+
+/* =========================
+   File parsing
+   ========================= */
+async function loadFile(file) {
+  const buf = await file.arrayBuffer();
+  let wb;
+  if (/\.csv$/i.test(file.name)) {
+    const text = new TextDecoder('utf-8').decode(buf);
+    wb = XLSX.read(text, { type: 'string' });
+  } else {
+    wb = XLSX.read(buf, { type: 'array' });
+  }
+
+  const sheets = [];
+  const headersSet = new Set();
+
+  wb.SheetNames.forEach(name => {
+    const ws = wb.Sheets[name];
+    if (!ws) return;
+
+    const arr = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+
+    // Find header row: first row with at least 2 non-empty cells
+    let hr = -1;
+    for (let i = 0; i < Math.min(arr.length, 15); i++) {
+      const nonEmpty = (arr[i] || []).filter(c => String(c).trim() !== '').length;
+      if (nonEmpty >= 2) { hr = i; break; }
+    }
+    if (hr === -1) return;
+
+    let headers = (arr[hr] || []).map((h, idx) => {
+      const s = String(h).trim();
+      return s || `Column${idx + 1}`;
+    });
+
+    // Deduplicate headers within a sheet
+    const seen = {};
+    headers = headers.map(h => {
+      if (seen[h] === undefined) { seen[h] = 0; return h; }
+      seen[h]++;
+      return `${h}_${seen[h]}`;
+    });
+
+    const data = [];
+    for (let i = hr + 1; i < arr.length; i++) {
+      const rowArr = arr[i] || [];
+      if (rowArr.every(c => String(c).trim() === '')) continue;
+      const obj = { _sheet: name };
+      headers.forEach((h, j) => {
+        obj[h] = rowArr[j] !== undefined ? rowArr[j] : '';
+      });
+      data.push(obj);
+    }
+
+    if (data.length === 0) return;
+    headers.forEach(h => headersSet.add(h));
+    sheets.push({ name, headers, rows: data });
+  });
+
+  const headers = Array.from(headersSet);
+  const rows = sheets.flatMap(s => s.rows);
+  return { fileName: file.name, headers, rows, sheets };
+}
+
+/* =========================
+   Selects
+   ========================= */
+function populateSelects(side) {
+  const file = state[side];
+  const keySel = document.getElementById('key' + side);
+  const amtSel = document.getElementById('amt' + side);
+  const methodSel = document.getElementById('method' + side);
+  const headers = file.headers;
+
+  const fill = (sel, selected) => {
+    sel.innerHTML = '<option value="">— none —</option>' +
+      headers.map(h => `<option value="${escapeHtml(h)}" ${h === selected ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('');
+  };
+
+  fill(keySel, state['key' + side]);
+  fill(amtSel, state['amt' + side]);
+  fill(methodSel, state['method' + side]);
+}
+
+async function handleFile(side, file) {
+  if (!file) return;
+  try {
+    setStatus(`Reading ${file.name} ...`);
+    const parsed = await loadFile(file);
+    state[side] = parsed;
+
+    if (side === 'B') {
+      // Default for File B: column 2 = Ref, column 29 = Amount (1-based)
+      const firstSheet = parsed.sheets[0];
+      const sheetHeaders = firstSheet ? firstSheet.headers : parsed.headers;
+
+      state.keyB = sheetHeaders[1] || detectColumn(parsed.headers, KEY_PATTERNS);
+      state.amtB = sheetHeaders[28] || detectColumn(parsed.headers, AMT_PATTERNS);
+      state.methodB = detectColumn(parsed.headers, METHOD_PATTERNS);
+    } else {
+      state.keyA = detectColumn(parsed.headers, KEY_PATTERNS);
+      state.amtA = detectColumn(parsed.headers, AMT_PATTERNS);
+      state.methodA = detectColumn(parsed.headers, METHOD_PATTERNS);
+    }
+
+    populateSelects(side);
+
+    document.getElementById('info' + side).innerHTML =
+      `<strong>${escapeHtml(file.name)}</strong> — ${parsed.rows.length} rows, ` +
+      `${parsed.sheets.length} sheet(s): ${parsed.sheets.map(s => escapeHtml(s.name)).join(', ')}`;
+
+    if (side === 'B') {
+      document.getElementById('infoB').innerHTML +=
+        `<div class="note">Selected: Ref = <code>${escapeHtml(state.keyB || '—')}</code>, ` +
+        `Amount = <code>${escapeHtml(state.amtB || '—')}</code></div>`;
+    }
+
+    if (state.A && state.B) runRecon();
+    setStatus('File loaded.');
+  } catch (err) {
+    console.error(err);
+    setStatus('Error reading file: ' + err.message);
+    alert('Could not read file: ' + err.message);
+  }
+}
+
+/* =========================
+   Reconciliation
+   ========================= */
+function runRecon() {
+  if (!state.A || !state.B) {
+    setStatus('Upload both files first.');
+    return;
+  }
+
+  const nonMMQR = document.getElementById('nonMMQR').checked;
+  const A = state.A, B = state.B;
+  const keyA = state.keyA, amtA = state.amtA, methodA = state.methodA;
+  const keyB = state.keyB, amtB = state.amtB, methodB = state.methodB;
+
+  if (!keyA || !keyB) {
+    alert('Please select the key/reference column for both files.');
+    return;
+  }
+
+  const build = (file, keyCol, amtCol, methodCol) => {
+    const map = new Map();
+    let duplicateRows = 0;
+    let includedRows = 0;
+
+    file.rows.forEach(row => {
+      const ref = normalizeRef(row[keyCol]);
+      if (!ref) return;
+
+      const method = methodCol ? String(row[methodCol] ?? '').trim() : '';
+      if (nonMMQR && method.toUpperCase() === 'MMQR') return;
+
+      includedRows++;
+      const amount = parseAmount(row[amtCol]);
+
+      let entry = map.get(ref);
+      if (!entry) {
+        entry = { ref, amount: 0, methods: new Set(), sheets: new Set(), rows: 0 };
+        map.set(ref, entry);
+      } else {
+        duplicateRows++;
+      }
+
+      entry.amount += amount;
+      if (method) entry.methods.add(method);
+      if (row._sheet) entry.sheets.add(row._sheet);
+      entry.rows++;
+    });
+
+    return { map, duplicateRows, includedRows };
+  };
+
+  const a = build(A, keyA, amtA, methodA);
+  const b = build(B, keyB, amtB, methodB);
+
+  const keys = new Set([...a.map.keys(), ...b.map.keys()]);
+  const rows = [];
+
+  let matched = 0, missingB = 0, missingA = 0;
+  let totalA = 0, totalB = 0;
+  let matchedAmtA = 0, matchedAmtB = 0;
+  let missingBAmt = 0, missingAAmt = 0;
+
+  for (const key of keys) {
+    const ea = a.map.get(key);
+    const eb = b.map.get(key);
+    let status;
+
+    if (ea && eb) {
+      status = 'MATCHED';
+      matched++;
+      matchedAmtA += ea.amount;
+      matchedAmtB += eb.amount;
+    } else if (ea) {
+      status = 'MISSING_IN_B';
+      missingB++;
+      missingBAmt += ea.amount;
+    } else {
+      status = 'MISSING_IN_A';
+      missingA++;
+      missingAAmt += eb.amount;
+    }
+
+    rows.push({
+      key,
+      ref: ea ? ea.ref : eb.ref,
+      status,
+      amountA: ea ? ea.amount : null,
+      amountB: eb ? eb.amount : null,
+      diff: (ea && eb) ? ea.amount - eb.amount : null,
+      methodA: ea ? Array.from(ea.methods).join(', ') : '',
+      methodB: eb ? Array.from(eb.methods).join(', ') : '',
+      sheetA: ea ? Array.from(ea.sheets).join(', ') : '',
+      sheetB: eb ? Array.from(eb.sheets).join(', ') : '',
+      rowsA: ea ? ea.rows : 0,
+      rowsB: eb ? eb.rows : 0,
+      dupA: ea ? ea.rows > 1 : false,
+      dupB: eb ? eb.rows > 1 : false
+    });
+  }
+
+  for (const e of a.map.values()) totalA += e.amount;
+  for (const e of b.map.values()) totalB += e.amount;
+
+  state.result = {
+    rows,
+    matched, missingB, missingA,
+    totalA, totalB,
+    matchedAmtA, matchedAmtB,
+    missingBAmt, missingAAmt,
+    duplicateRowsA: a.duplicateRows,
+    duplicateRowsB: b.duplicateRows,
+    uniqueA: a.map.size,
+    uniqueB: b.map.size,
+    includedRowsA: a.includedRows,
+    includedRowsB: b.includedRows,
+    fileA: A.fileName,
+    fileB: B.fileName,
+    nonMMQR
+  };
+
+  render();
+  setStatus(`Reconciliation complete. Matched: ${matched}, Missing in B: ${missingB}, Missing in A: ${missingA}.`);
+}
+
+/* =========================
+   Rendering
+   ========================= */
+function render() {
+  renderSummary();
+  renderReportSummary();
+  renderTable();
+}
+
+function renderSummary() {
+  const r = state.result;
+  if (!r) return;
+
+  const diff = r.totalA - r.totalB;
+  const cards = [
+    { label: 'File A — Payment List', value: `${r.includedRowsA} rows / ${r.uniqueA} refs`, sub: r.fileA },
+    { label: 'File B — D2 / Report', value: `${r.includedRowsB} rows / ${r.uniqueB} refs`, sub: r.fileB },
+    { label: 'Matched refs', value: r.matched, cls: 'ok' },
+    { label: 'Missing in B (D2)', value: r.missingB, cls: 'danger' },
+    { label: 'Missing in A (Payment List)', value: r.missingA, cls: 'warn' },
+    { label: 'Duplicate rows A / B', value: `${r.duplicateRowsA} / ${r.duplicateRowsB}`, sub: 'A / B duplicate rows' },
+    { label: 'Total Amount A', value: fmt(r.totalA) },
+    { label: 'Total Amount B', value: fmt(r.totalB) },
+    { label: 'Matched Amount A', value: fmt(r.matchedAmtA) },
+    { label: 'Matched Amount B', value: fmt(r.matchedAmtB) },
+    { label: 'Missing in B amount', value: fmt(r.missingBAmt), cls: r.missingBAmt ? 'danger' : '' },
+    { label: 'Missing in A amount', value: fmt(r.missingAAmt), cls: r.missingAAmt ? 'warn' : '' },
+    { label: 'Difference (A − B)', value: fmt(diff), cls: Math.abs(diff) > 0.005 ? 'danger' : 'ok' },
+    { label: 'Filter', value: r.nonMMQR ? 'Non-MMQR only' : 'All methods', sub: r.nonMMQR ? 'Payment Method ≠ MMQR' : '' }
+  ];
+
+  document.getElementById('summary').innerHTML = cards.map(c =>
+    `<div class="stat ${c.cls || ''}">
+      <div class="label">${escapeHtml(c.label)}</div>
+      <div class="value">${escapeHtml(String(c.value))}</div>
+      ${c.sub ? `<div class="sub">${escapeHtml(c.sub)}</div>` : ''}
+    </div>`
+  ).join('');
+}
+
+function renderReportSummary() {
+  const r = state.result;
+  const el = document.getElementById('reportSummary');
+  if (!r) { el.innerHTML = ''; return; }
+
+  const groups = new Map();
+
+  const add = (report, direction, row, amount) => {
+    const key = report + '||' + direction;
+    if (!groups.has(key)) {
+      groups.set(key, { report, direction, count: 0, amount: 0, refs: [] });
+    }
+    const g = groups.get(key);
+    g.count++;
+    g.amount += amount;
+    g.refs.push({ ref: row.ref, amount });
+  };
+
+  r.rows.forEach(row => {
+    if (row.status === 'MISSING_IN_B') add(r.fileB, 'Missing in D2 / File B', row, row.amountA || 0);
+    if (row.status === 'MISSING_IN_A') add(r.fileA, 'Missing in Payment List / File A', row, row.amountB || 0);
+  });
+
+  if (groups.size === 0) {
+    el.innerHTML = '<div class="card muted">No missing records. All references matched.</div>';
+    return;
+  }
+
+  const rowsHtml = Array.from(groups.values()).map(g => {
+    const refs = g.refs.map(x => `${x.ref} (${fmt(x.amount)})`).join('\n');
+    return `<tr>
+      <td><strong>${escapeHtml(g.report)}</strong></td>
+      <td>${escapeHtml(g.direction)}</td>
+      <td>${g.count}</td>
+      <td>${fmt(g.amount)}</td>
+      <td>
+        <details>
+          <summary>Show ${g.refs.length} ref(s)</summary>
+          <div class="ref-list">${escapeHtml(refs)}</div>
+        </details>
+      </td>
+    </tr>`;
+  }).join('');
+
+  el.innerHTML = `<div class="table-wrap" style="max-height:300px">
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>Missing Report</th>
+          <th>Direction</th>
+          <th>Count</th>
+          <th>Amount</th>
+          <th>Refs</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  </div>`;
+}
+
+function getFilteredRows() {
+  const r = state.result;
+  if (!r) return [];
+  switch (state.view) {
+    case 'missingB': return r.rows.filter(x => x.status === 'MISSING_IN_B');
+    case 'missingA': return r.rows.filter(x => x.status === 'MISSING_IN_A');
+    case 'matched': return r.rows.filter(x => x.status === 'MATCHED');
+    case 'duplicates': return r.rows.filter(x => x.dupA || x.dupB);
+    default: return r.rows;
+  }
+}
+
+function statusBadge(status) {
+  if (status === 'MATCHED') return '<span class="badge ok">MATCHED</span>';
+  if (status === 'MISSING_IN_B') return '<span class="badge danger">MISSING IN B (D2)</span>';
+  if (status === 'MISSING_IN_A') return '<span class="badge warn">MISSING IN A</span>';
+  return escapeHtml(status);
+}
+
+function renderTable() {
+  const r = state.result;
+  if (!r) return;
+
+  const rows = getFilteredRows();
+  const tbody = document.getElementById('resultBody');
+  const max = 3000;
+  const shown = rows.slice(0, max);
+
+  tbody.innerHTML = shown.map(row => {
+    const presentIn = row.status === 'MISSING_IN_B'
+      ? r.fileA
+      : row.status === 'MISSING_IN_A'
+        ? r.fileB
+        : `${r.fileA} + ${r.fileB}`;
+
+    const missingIn = row.status === 'MISSING_IN_B'
+      ? r.fileB
+      : row.status === 'MISSING_IN_A'
+        ? r.fileA
+        : '—';
+
+    return `<tr>
+      <td>${statusBadge(row.status)}</td>
+      <td><code>${escapeHtml(row.ref)}</code></td>
+      <td>${row.amountA !== null ? fmt(row.amountA) : ''}</td>
+      <td>${row.amountB !== null ? fmt(row.amountB) : ''}</td>
+      <td>${row.diff !== null ? fmtDiff(row.diff) : ''}</td>
+      <td>${escapeHtml(row.methodA)}</td>
+      <td>${escapeHtml(row.methodB)}</td>
+      <td>${escapeHtml(row.sheetA)}</td>
+      <td>${escapeHtml(row.sheetB)}</td>
+      <td>${escapeHtml(presentIn)}</td>
+      <td>${escapeHtml(missingIn)}</td>
+      <td>${row.rowsA} / ${row.rowsB}</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tableNote').textContent =
+    rows.length > max
+      ? `Showing first ${max} of ${rows.length} rows. Export CSV for all.`
+      : `${rows.length} row(s) shown.`;
+}
+
+/* =========================
+   CSV export
+   ========================= */
+function csvCell(v) {
+  let s = v === null || v === undefined ? '' : String(v);
+  if (/[",\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+function exportCSV() {
+  if (!state.result) return;
+  const r = state.result;
+  const rows = getFilteredRows();
+
+  const headers = [
+    'Status', 'Ref', 'Amount A', 'Amount B', 'Diff',
+    'Method A', 'Method B', 'Sheet A', 'Sheet B',
+    'Present In', 'Missing In', 'Rows A', 'Rows B'
+  ];
+
+  const lines = [headers.join(',')];
+
+  rows.forEach(row => {
+    const presentIn = row.status === 'MISSING_IN_B'
+      ? r.fileA
+      : row.status === 'MISSING_IN_A'
+        ? r.fileB
+        : `${r.fileA} + ${r.fileB}`;
+
+    const missingIn = row.status === 'MISSING_IN_B'
+      ? r.fileB
+      : row.status === 'MISSING_IN_A'
+        ? r.fileA
+        : '—';
+
+    lines.push([
+      row.status,
+      row.ref,
+      row.amountA ?? '',
+      row.amountB ?? '',
+      row.diff ?? '',
+      row.methodA,
+      row.methodB,
+      row.sheetA,
+      row.sheetB,
+      presentIn,
+      missingIn,
+      row.rowsA,
+      row.rowsB
+    ].map(csvCell).join(','));
+  });
+
+  const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `recon_${state.view}_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/* =========================
+   Events
+   ========================= */
+document.getElementById('fileA').addEventListener('change', e => handleFile('A', e.target.files[0]));
+document.getElementById('fileB').addEventListener('change', e => handleFile('B', e.target.files[0]));
+
+['key', 'amt', 'method'].forEach(prefix => {
+  ['A', 'B'].forEach(side => {
+    document.getElementById(prefix + side).addEventListener('change', e => {
+      state[prefix + side] = e.target.value;
+    });
+  });
+});
+
+document.getElementById('runBtn').addEventListener('click', runRecon);
+document.getElementById('exportBtn').addEventListener('click', exportCSV);
+
+document.getElementById('nonMMQR').addEventListener('change', () => {
+  if (state.A && state.B) runRecon();
+});
+
+document.querySelectorAll('.tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.view = btn.dataset.view;
+    renderTable();
+  });
+});
+</script>
+</body>
+</html>
